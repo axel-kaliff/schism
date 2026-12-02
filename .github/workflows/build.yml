@@ -1,0 +1,318 @@
+---
+name: Build container image
+on:
+  pull_request:
+    branches:
+      - main
+  schedule:
+    - cron: '05 13 * * *'  # daily, three hours after bazzite-sunshine builds the stable tag this image follows
+  push:
+    branches:
+      - main
+    paths-ignore:
+      - '**/README.md'
+  workflow_dispatch:
+
+env:
+  IMAGE_REGISTRY: "ghcr.io/${{ github.repository_owner }}"  # do not edit
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref || github.run_id }}-${{ inputs.brand_name}}-${{ inputs.stream_name }}
+  cancel-in-progress: true
+
+jobs:
+  test-scripts:
+    name: Test shell scripts
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Shellcheck
+        run: shellcheck build/*.sh
+
+  build_push:
+    name: Build and push image
+    needs: test-scripts
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    outputs:
+      digest: ${{ steps.push-image.outputs.digest }}
+
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      # These stage versions are pinned by https://github.com/renovatebot/renovate
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Maximize build space
+        uses: ublue-os/remove-unwanted-software@695eb75bc387dbcd9685a8e72d23439d8686cba6
+
+      - name: Install just
+        uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 #v4.0.0
+
+      - name: Check Just Syntax
+        shell: bash
+        run: |
+          just check
+
+      - name: Image Name
+        id: image-name
+        run: |
+          IMAGE_NAME=$(just image_name)
+
+          echo "IMAGE_NAME=${IMAGE_NAME}" >> $GITHUB_ENV
+
+      - name: Default Tag
+        id: gen-default-tag
+        run: |
+          DEFAULT_TAG=$(just generate-default-tag)
+
+          echo "DEFAULT_TAG=${DEFAULT_TAG}" >> $GITHUB_ENV
+
+      - name: Prepare environment
+        run: |
+          # Lowercase the image uri https://github.com/macbre/push-to-ghcr/issues/12
+          echo "IMAGE_REGISTRY=${IMAGE_REGISTRY,,}" >> ${GITHUB_ENV}
+          echo "IMAGE_NAME=${IMAGE_NAME,,}" >> ${GITHUB_ENV}
+
+      - name: Resolve base image
+        run: |
+          digest=$(timeout 120 skopeo inspect --format '{{.Digest}}' docker://ghcr.io/axel-kaliff/bazzite-sunshine:stable)
+          [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]]
+          echo "BASE_IMAGE=ghcr.io/axel-kaliff/bazzite-sunshine@${digest}" >> "$GITHUB_ENV"
+
+      # This actually builds the container image
+      - name: Build Image
+        id: build-image
+        run: |
+          just build \
+            ${IMAGE_NAME} \
+            ${DEFAULT_TAG}
+
+      # This is optional, this provides smaller delta updates
+      - name: Rechunk with rpm-ostree
+        id: rechunk
+        run: |
+          just ostree-rechunk \
+            ${IMAGE_NAME} \
+            ${DEFAULT_TAG}
+
+      # If you are feeling adventurous, use the new distro agnostic rechunker
+      # https://github.com/coreos/chunkah
+      # You can delete the Rechunk with rpm-ostree portion then if you use this
+      #- name: Rechunk with Chunkah
+      #  id: rechunk
+      #  run: |
+      #    just rechunk \
+      #      ${IMAGE_NAME} \
+      #      ${DEFAULT_TAG}
+
+      - name: Generate Build Tags
+        id: gen-build-tags
+        run: |
+          alias_tags="$(just generate-build-tags \
+                        ${IMAGE_NAME} \
+                        ${DEFAULT_TAG})"
+
+          echo "Tags for this Action..."
+          echo "${alias_tags}"
+          echo "alias_tags=${alias_tags}" >> $GITHUB_OUTPUT
+
+      - name: Tag Image
+        id: tag-images
+        env:
+          ALIAS_TAGS: ${{ steps.gen-build-tags.outputs.alias_tags }}
+        run: |
+          just tag-images \
+            "${IMAGE_NAME}" \
+            "${DEFAULT_TAG}" \
+            "${ALIAS_TAGS}"
+
+      - name: Container tests
+        run: |
+          timeout 120 podman run --rm --pull=never --cap-add=SYS_ADMIN --cap-add=SYS_NICE \
+            "${IMAGE_NAME}:${DEFAULT_TAG}" bash -euo pipefail -c '
+              rpm -q cosmic-session cosmic-comp xdg-desktop-portal-cosmic
+              echo "PASS: COSMIC RPMs installed"
+              test -f /usr/share/wayland-sessions/cosmic.desktop
+              echo "PASS: COSMIC session registered"
+              test -f /usr/share/wayland-sessions/gnome.desktop
+              echo "PASS: GNOME session still registered"
+              [[ $(systemctl is-enabled gdm.service) == enabled ]]
+              echo "PASS: gdm.service is the enabled display manager"
+              [[ $(systemctl is-enabled cosmic-greeter.service) != enabled ]]
+              echo "PASS: cosmic-greeter.service not enabled"
+              linked_libraries=$(ldd /usr/bin/cosmic-comp)
+              if printf "%s\n" "$linked_libraries" | grep "not found"; then
+                exit 1
+              fi
+              echo "PASS: all cosmic-comp libraries resolve"
+              getcap "$(readlink -f /usr/bin/sunshine)" | grep -w cap_sys_admin
+              echo "PASS: Sunshine cap_sys_admin survived this layer"
+            '
+
+      # These `if` statements are so that pull requests for your custom images do not make it publish any packages under your name without you knowing
+      # They also check if the runner is on the default branch so that things like the merge queue (if you enable it), are going to work
+      - name: Login to GitHub Container Registry
+        uses: docker/login-action@abd2ef45e78c5afb21d64d4ca52ee8550d9572c7 # v4.5.1
+        if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push To GHCR
+        if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+        id: push-image
+        env:
+          ALIAS_TAGS: ${{ steps.gen-build-tags.outputs.alias_tags }}
+        run: |
+          set -euox pipefail
+          for tag in ${ALIAS_TAGS}; do
+            podman push --digestfile=/tmp/digestfile ${IMAGE_NAME}:${tag} ${IMAGE_REGISTRY}/${IMAGE_NAME}:${tag}
+          done
+
+          digest=$(< /tmp/digestfile)
+
+          echo "digest=${digest}" >> $GITHUB_OUTPUT
+
+  vm-boot-test:
+    name: Boot the tested digest in a VM
+    needs: build_push
+    if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    # bootc-image-builder cannot mount container storage on ubuntu-26.04 runners (runs 36255575262, 36257319278); the action's own CI uses 24.04.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    permissions:
+      contents: read
+      packages: read
+    outputs:
+      digest: ${{ needs.build_push.outputs.digest }}
+    env:
+      DIGEST: ${{ needs.build_push.outputs.digest }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Maximize build space
+        uses: ublue-os/remove-unwanted-software@695eb75bc387dbcd9685a8e72d23439d8686cba6
+
+      - name: Prepare KVM and SSH
+        id: prepare-vm
+        run: |
+          echo "chown=$(id -u):$(id -g)" >> "$GITHUB_OUTPUT"
+          sudo timeout 180 apt-get update
+          sudo timeout 180 apt-get install -y qemu-system-x86 qemu-utils
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' |
+            sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo timeout 30 udevadm control --reload-rules
+          sudo timeout 30 udevadm trigger --name-match=kvm
+          sudo timeout 30 udevadm settle
+          if [[ ! -e /dev/kvm ]]; then
+            echo "no /dev/kvm on this runner"
+            exit 1
+          fi
+          ls -l /dev/kvm
+          [[ -r /dev/kvm && -w /dev/kvm ]]
+          timeout 30 ssh-keygen -t ed25519 -N '' -f "$RUNNER_TEMP/vm-key"
+          cat > "$RUNNER_TEMP/vm-config.toml" <<CONFIG
+          [[customizations.user]]
+          name = "root"
+          key = "$(cat "$RUNNER_TEMP/vm-key.pub")"
+
+          [customizations.kernel]
+          append = "console=ttyS0 systemd.wants=sshd.service"
+          CONFIG
+
+      - name: Build qcow2 from the tested digest
+        id: build-qcow2
+        uses: osbuild/bootc-image-builder-action@486ce86198c7d7e123a19dd239525562c4f520d0
+        with:
+          image: ghcr.io/axel-kaliff/schism@${{ needs.build_push.outputs.digest }}
+          config-file: ${{ runner.temp }}/vm-config.toml
+          types: qcow2
+          rootfs: btrfs
+          additional-args: --use-librepo=True
+          chown: ${{ steps.prepare-vm.outputs.chown }}
+
+      - name: Boot and verify deployment
+        env:
+          QCOW2_PATH: ${{ steps.build-qcow2.outputs.qcow2-output-path }}
+        run: |
+          timeout 1800 qemu-system-x86_64 -enable-kvm -cpu host -m 6G -smp 2 -nographic -snapshot \
+            -drive "file=$QCOW2_PATH,if=virtio,format=qcow2" \
+            -netdev user,id=net0,hostfwd=tcp:127.0.0.1:2222-:22 \
+            -device virtio-net-pci,netdev=net0 > "$RUNNER_TEMP/serial.log" 2>&1 &
+          vm_pid=$!
+          trap 'kill "$vm_pid" 2>/dev/null || true; wait "$vm_pid" 2>/dev/null || true' EXIT
+          ssh_args=(-i "$RUNNER_TEMP/vm-key" -p 2222 -o BatchMode=yes
+            -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null
+            -o ConnectTimeout=5 -o ConnectionAttempts=1 root@127.0.0.1)
+          cat > "$RUNNER_TEMP/vm-verify.sh" <<'GUEST'
+          set -euo pipefail
+          bootc status --json | jq -e --arg digest "$1" '.status.booted.image.imageDigest == $digest'
+          echo 'PASS: booted image digest matches the tested digest'
+          state=$(timeout 600 systemctl is-system-running --wait || true)
+          echo "system state: $state"
+          systemctl --failed --no-legend --plain || true
+          systemctl is-active multi-user.target
+          echo 'PASS: multi-user.target is active'
+          getcap "$(readlink -f /usr/bin/sunshine)" | grep -w cap_sys_admin
+          echo 'PASS: Sunshine cap_sys_admin survived deployment'
+          test -f /usr/share/wayland-sessions/cosmic.desktop
+          echo 'PASS: COSMIC session registered'
+          [[ $(systemctl is-enabled gdm.service) == enabled ]]
+          echo 'PASS: gdm.service is the enabled display manager'
+          [[ $(systemctl is-enabled cosmic-greeter.service) != enabled ]]
+          echo 'PASS: cosmic-greeter.service not enabled after first boot'
+          GUEST
+          timeout 1200 bash -c '
+            guest_script=$1
+            digest=$2
+            shift 2
+            while true; do
+              until timeout 15 ssh "$@" true; do sleep 5; done
+              if timeout 720 ssh "$@" bash -s -- "$digest" < "$guest_script"; then
+                break
+              else
+                status=$?
+              fi
+              if [[ $status -ne 255 ]]; then
+                exit "$status"
+              fi
+              echo "ssh dropped (likely first-boot reboot), retrying"
+            done
+          ' _ "$RUNNER_TEMP/vm-verify.sh" "$DIGEST" "${ssh_args[@]}"
+
+      - name: Print serial console on failure
+        if: failure()
+        run: |
+          if [[ -f "$RUNNER_TEMP/serial.log" ]]; then
+            cat "$RUNNER_TEMP/serial.log"
+          fi
+
+  promote:
+    name: Promote the VM-tested digest
+    needs: vm-boot-test
+    if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    permissions:
+      packages: write
+    env:
+      DIGEST: ${{ needs.vm-boot-test.outputs.digest }}
+    steps:
+      - name: Promote stable tags without rebuilding
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s' "$GHCR_TOKEN" | timeout 60 skopeo login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          image=ghcr.io/axel-kaliff/schism
+          for tag in stable "stable-$(date -u +%Y%m%d)"; do
+            timeout 360 skopeo copy --preserve-digests "docker://${image}@${DIGEST}" "docker://${image}:${tag}"
+          done

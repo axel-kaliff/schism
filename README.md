@@ -1,0 +1,42 @@
+# Schism
+
+This image follows `ghcr.io/axel-kaliff/bazzite-sunshine:stable`
+(Bazzite dx-nvidia-gnome with native Sunshine) and adds the COSMIC desktop
+from the Fedora 45 repositories as a second session next to GNOME.
+
+Decisions:
+- Only `cosmic-session` is installed, with weak dependencies off. It requires
+  the whole desktop; weak dependencies would add KDE Frameworks and Qt theming.
+- GDM stays the display manager. `cosmic-greeter` comes in as a dependency
+  and a preset keeps it disabled, because both claim `display-manager.service`.
+- `os-release` and `image-info.json` stay as the base ships them: Bazzite's
+  own scripts branch on `base-image-name`.
+- Sunshine, its watchdog and `k3s-selinux` come from the base image and are
+  tested there. This pipeline only checks that Sunshine's `cap_sys_admin`
+  survives the extra layer.
+- The image is not signed.
+
+Daily builds resolve the base's current `stable` digest. Tags mean:
+- `candidate`: built and container-tested.
+- `stable`: also booted and tested in a VM, then promoted without rebuilding.
+- `stable-YYYYMMDD`: the day's promoted digest, available for rollback.
+
+Switch, set COSMIC as the login session once, then reboot:
+```sh
+sudo bootc switch ghcr.io/axel-kaliff/schism:stable
+busctl --system call org.freedesktop.Accounts "/org/freedesktop/Accounts/User$(id -u)" org.freedesktop.Accounts.User SetSession s cosmic
+systemctl reboot
+```
+
+GDM starts the session saved for the user and ignores a saved session that
+is not installed, so a rollback lands in GNOME.
+
+Return to the previous deployment, then reboot:
+```sh
+sudo bootc rollback
+```
+
+Or return to the base, then reboot:
+```sh
+sudo bootc switch ghcr.io/axel-kaliff/bazzite-sunshine:stable
+```
