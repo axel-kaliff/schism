@@ -152,6 +152,8 @@ jobs:
                 exit 1
               fi
               echo "PASS: all cosmic-comp libraries resolve"
+              test -e /usr/lib/systemd/user/cosmic-session.target.wants/oo7-daemon.service
+              echo "PASS: COSMIC session starts the secret service"
               playerctl --version
               echo "PASS: playerctl runs (COSMIC media keys call it)"
               ghostty +version
