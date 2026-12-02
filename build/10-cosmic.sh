@@ -11,7 +11,9 @@ install -Dm644 /ctx/build/files/usr/lib/systemd/system-preset/45-schism.preset \
 
 # cosmic-session hard-requires the whole desktop (35 packages). Weak
 # dependencies would add KDE Frameworks, qt5ct/qt6ct and wallpapers (66).
-timeout 900 dnf5 -y install --setopt=install_weak_deps=0 cosmic-session
+# playerctl is the one weak dependency kept: COSMIC's stock media-key actions
+# run it.
+timeout 900 dnf5 -y install --setopt=install_weak_deps=0 cosmic-session playerctl
 
 [[ $(timeout 30 systemctl is-enabled gdm.service) == enabled ]]
 [[ $(timeout 30 systemctl is-enabled cosmic-greeter.service) != enabled ]]

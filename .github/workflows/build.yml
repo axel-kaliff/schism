@@ -152,6 +152,8 @@ jobs:
                 exit 1
               fi
               echo "PASS: all cosmic-comp libraries resolve"
+              playerctl --version
+              echo "PASS: playerctl runs (COSMIC media keys call it)"
               ghostty +version
               echo "PASS: Ghostty runs"
               test -f /usr/share/ghostty/shell-integration/fish/vendor_conf.d/ghostty-shell-integration.fish

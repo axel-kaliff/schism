@@ -7,6 +7,7 @@ from the Fedora 45 repositories as a second session next to GNOME.
 Decisions:
 - Only `cosmic-session` is installed, with weak dependencies off. It requires
   the whole desktop; weak dependencies would add KDE Frameworks and Qt theming.
+  `playerctl` is the exception: COSMIC's stock media-key actions run it.
 - GDM stays the display manager. `cosmic-greeter` comes in as a dependency
   and a preset keeps it disabled, because both claim `display-manager.service`.
 - Ghostty is installed from Terra, the only Fedora 45 package of it. It is
