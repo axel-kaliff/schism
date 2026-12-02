@@ -152,6 +152,10 @@ jobs:
                 exit 1
               fi
               echo "PASS: all cosmic-comp libraries resolve"
+              ghostty +version
+              echo "PASS: Ghostty runs"
+              test -f /usr/share/ghostty/shell-integration/fish/vendor_conf.d/ghostty-shell-integration.fish
+              echo "PASS: Ghostty shell integration installed"
               getcap "$(readlink -f /usr/bin/sunshine)" | grep -w cap_sys_admin
               echo "PASS: Sunshine cap_sys_admin survived this layer"
             '

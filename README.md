@@ -9,6 +9,9 @@ Decisions:
   the whole desktop; weak dependencies would add KDE Frameworks and Qt theming.
 - GDM stays the display manager. `cosmic-greeter` comes in as a dependency
   and a preset keeps it disabled, because both claim `display-manager.service`.
+- Ghostty is installed from Terra, the only Fedora 45 package of it. It is
+  in the image because the AppImage's runtime can put every shell it starts
+  in a user namespace, where `sudo` and SSH's config checks fail.
 - `os-release` and `image-info.json` stay as the base ships them: Bazzite's
   own scripts branch on `base-image-name`.
 - Sunshine, its watchdog and `k3s-selinux` come from the base image and are

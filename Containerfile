@@ -11,6 +11,6 @@ RUN --mount=type=bind,from=ctx,source=/,target=/ctx \
     --mount=type=cache,dst=/var/cache \
     --mount=type=cache,dst=/var/log \
     --mount=type=tmpfs,dst=/tmp \
-    /ctx/build/10-cosmic.sh
+    /ctx/build/10-cosmic.sh && /ctx/build/20-ghostty.sh
 
 RUN bootc container lint
