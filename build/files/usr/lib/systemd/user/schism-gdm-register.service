@@ -1,0 +1,6 @@
+[Unit]
+Description=Tell GDM the COSMIC display is ready
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/busctl --timeout=5 call org.gnome.DisplayManager /org/gnome/DisplayManager/Manager org.gnome.DisplayManager.Manager RegisterDisplay

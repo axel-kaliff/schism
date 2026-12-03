@@ -16,6 +16,11 @@ Decisions:
 - Ghostty is installed from Terra, the only Fedora 45 package of it. It is
   in the image because the AppImage's runtime can put every shell it starts
   in a user namespace, where `sudo` and SSH's config checks fail.
+- The COSMIC session registers its display with GDM
+  (`schism-gdm-register.service`). Without it GDM 51 quits the boot splash
+  through its fallback timer after an automatic login and then starts a
+  login screen over the running session. Remove when GDM carries its commit
+  0dd5f8d.
 - Caps Lock is Control through `keyd` (from Terra), not an xkb option, so it
   holds in GDM, GNOME, COSMIC and the console, as on pneuma and lateralus.
 - `os-release` and `image-info.json` stay as the base ships them: Bazzite's

@@ -20,6 +20,17 @@ timeout 900 dnf5 -y install --setopt=install_weak_deps=0 cosmic-session playerct
 install -d /usr/lib/systemd/user/cosmic-session.target.wants
 ln -s ../oo7-daemon.service /usr/lib/systemd/user/cosmic-session.target.wants/oo7-daemon.service
 
+# COSMIC does not register with GDM, so GDM 51 registers its display after 10
+# seconds, and its own 10-second fallback fires first: it quits the boot
+# splash without the transition, the splash switches to the console, and GDM
+# starts a login screen over the automatic-login session. Registering from
+# the session cancels that fallback. Remove once GDM carries its commit
+# 0dd5f8d, which is on main and in no release up to 51.2.
+install -Dm644 /ctx/build/files/usr/lib/systemd/user/schism-gdm-register.service \
+    /usr/lib/systemd/user/schism-gdm-register.service
+ln -s ../schism-gdm-register.service \
+    /usr/lib/systemd/user/cosmic-session.target.wants/schism-gdm-register.service
+
 [[ $(timeout 30 systemctl is-enabled gdm.service) == enabled ]]
 [[ $(timeout 30 systemctl is-enabled cosmic-greeter.service) != enabled ]]
 test -f /usr/share/wayland-sessions/cosmic.desktop
