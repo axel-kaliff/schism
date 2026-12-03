@@ -160,6 +160,8 @@ jobs:
               echo "PASS: Ghostty runs"
               test -f /usr/share/ghostty/shell-integration/fish/vendor_conf.d/ghostty-shell-integration.fish
               echo "PASS: Ghostty shell integration installed"
+              keyd check
+              echo "PASS: keyd configuration parses"
               getcap "$(readlink -f /usr/bin/sunshine)" | grep -w cap_sys_admin
               echo "PASS: Sunshine cap_sys_admin survived this layer"
             '
@@ -278,6 +280,8 @@ jobs:
           echo 'PASS: gdm.service is the enabled display manager'
           [[ $(systemctl is-enabled cosmic-greeter.service) != enabled ]]
           echo 'PASS: cosmic-greeter.service not enabled after first boot'
+          systemctl is-active keyd.service
+          echo 'PASS: keyd is running (Caps Lock as Control)'
           GUEST
           timeout 1200 bash -c '
             guest_script=$1

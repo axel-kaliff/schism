@@ -16,6 +16,8 @@ Decisions:
 - Ghostty is installed from Terra, the only Fedora 45 package of it. It is
   in the image because the AppImage's runtime can put every shell it starts
   in a user namespace, where `sudo` and SSH's config checks fail.
+- Caps Lock is Control through `keyd` (from Terra), not an xkb option, so it
+  holds in GDM, GNOME, COSMIC and the console, as on pneuma and lateralus.
 - `os-release` and `image-info.json` stay as the base ships them: Bazzite's
   own scripts branch on `base-image-name`.
 - Sunshine, its watchdog and `k3s-selinux` come from the base image and are
