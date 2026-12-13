@@ -162,6 +162,8 @@ jobs:
               echo "PASS: Ghostty runs"
               test -f /usr/share/ghostty/shell-integration/fish/vendor_conf.d/ghostty-shell-integration.fish
               echo "PASS: Ghostty shell integration installed"
+              cosmic-forge --version
+              echo "PASS: COSMIC Forge runs"
               keyd check
               echo "PASS: keyd configuration parses"
               getcap "$(readlink -f /usr/bin/sunshine)" | grep -w cap_sys_admin

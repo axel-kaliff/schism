@@ -16,6 +16,11 @@ Decisions:
 - Ghostty is installed from Terra, the only Fedora 45 package of it. It is
   in the image because the AppImage's runtime can put every shell it starts
   in a user namespace, where `sudo` and SSH's config checks fail.
+- Only the COSMIC Forge app is in the image, from the upstream RPM pinned by
+  digest; no Fedora 45 or Terra repository has it. Each user installs its
+  patched compositor from the app's Settings → Patches into `~/.local`, and
+  its launcher falls back to the stock `cosmic-comp` when the `cosmic-comp`
+  RPM's version changes, so the image keeps the stock compositor.
 - The COSMIC session registers its display with GDM
   (`schism-gdm-register.service`). Without it GDM 51 quits the boot splash
   through its fallback timer after an automatic login and then starts a
